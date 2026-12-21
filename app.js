@@ -139,7 +139,7 @@ function renderCalendar(){
 }; 
   const y=viewDate.getFullYear(),m=viewDate.getMonth(),off=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate(),today=iso(new Date());
   $("monthLabel").textContent=viewDate.toLocaleDateString("sv-SE",{month:"long",year:"numeric"});let h="";
-h+=`<div class="week-cell"></div>`;
+if(off > 0) h+=`<div class="week-cell"></div>`;
   for(let i=0;i<off;i++){
   h+=`<div class="day empty"></div>`;
 }
