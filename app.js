@@ -375,13 +375,16 @@ for(let d=1;d<=n;d++){
     h += `<div class="day">
     <strong>${d}</strong>
 `;
-    dayBookings.forEach(b=>{
-      const r = resourceById(b.resourceId);
-      h += `<small class="overview-booking">
-        ${esc(r?.icon || "📌")} ${esc(displayNameFor(b))}
-      </small>`;
-    });
-
+    if (dayBookings.length) {
+      const icons = dayBookings.map(b => resourceById(b.resourceId)?.icon || "📌");
+      const shown = icons.length > 4 ? [...icons.slice(0,3), "+" + (icons.length - 3)] : icons;
+      const columns = shown.length > 2 ? 2 : 1;
+      const size = shown.length === 1 ? 17 : 12;
+      h += `<span aria-hidden="true" style="position:absolute;inset:auto 1px 3px;display:grid;grid-template-columns:repeat(${columns},minmax(0,1fr));text-align:center;font-size:${size}px;line-height:${size + 2}px;overflow:hidden">
+        ${shown.map(icon => `<span style="overflow:hidden;white-space:nowrap">${esc(icon)}</span>`).join("")}
+      </span>
+      <button type="button" data-overview-date="${dt}" aria-label="Visa ${icons.length} ${icons.length === 1 ? 'bokning' : 'bokningar'} den ${fmt(dt)}"></button>`;
+    }
     h += `</div>`;
     gridPos++;
 
@@ -389,7 +392,20 @@ for(let d=1;d<=n;d++){
 
   h += `</div></div>`;
   el.innerHTML = h;
-
+  el.querySelectorAll("[data-overview-date]").forEach(button => {
+    button.onclick = () => {
+      const dt = button.dataset.overviewDate;
+      const details = bookings.filter(b => dt >= b.start && dt <= b.end).map(b => {
+        const r = resourceById(b.resourceId);
+        return (r?.icon || "📌") + " " + (r?.name || b.resource || "Bokning") +
+          " · " + displayNameFor(b) + "\n" + fmt(b.start) +
+          (b.start === b.end ? "" : " – " + fmt(b.end));
+      });
+      noticeDialog.querySelector("h2").textContent = "Bokningar " + fmt(dt);
+      noticeDialog.querySelector("p").textContent = details.join("\n\n");
+      noticeDialog.showModal();
+    };
+  });
 }
 
   async function setupNotifications(){
