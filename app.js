@@ -26,7 +26,51 @@ function resourceById(id){return resources.find(r=>r.id===id)}
 function displayNameFor(b){const name=b.userId===user?.uid?(profile?.displayName||"Christin"):(b.displayName||b.userEmail||"Familjemedlem");const first=String(name).split("@")[0].trim().split(/\s+/)[0];return first.toLowerCase()==="marialundqvist"?"Maria":first.charAt(0).toLocaleUpperCase("sv-SE")+first.slice(1)}
 $("loginForm").onsubmit=async e=>{e.preventDefault();$("loginError").textContent="Loggar in…";try{await signInWithEmailAndPassword(auth,$("emailInput").value.trim(),$("passwordInput").value);$("loginError").textContent=""}catch(x){$("loginError").textContent=errText(x)}};
 $("logoutBtn").onclick=()=>signOut(auth);
+// Vänta på inloggning och båda listorna, även vid kallstart från en notis.
+let resourcesReady = false, bookingsReady = false, pendingNotice = null;
+const noticeDialog = document.createElement("dialog");
+noticeDialog.setAttribute("aria-labelledby","noticeTitle");
+noticeDialog.innerHTML = '<form method="dialog"><h2 id="noticeTitle"></h2><p style="white-space:pre-line"></p><button class="primary">Stäng</button></form>';
+document.body.append(noticeDialog);
+function receiveNotice(hash) {
+  if (!hash?.startsWith("#notice=")) return;
+  pendingNotice = Object.fromEntries(new URLSearchParams(hash.slice(8)));
+  showPendingNotice();
+}
+function showPendingNotice() {
+  if (!user || !resourcesReady || !bookingsReady || !pendingNotice) return;
+  const n = pendingNotice;
+  pendingNotice = null;
+  if (location.hash.startsWith("#notice=")) history.replaceState(null,"",location.pathname + location.search);
+  const cancelled = n.kind === "cancel";
+  const b = cancelled ? null : bookings.find(item => item.id === n.bookingId);
+  const target = b || n;
+  const resource = resourceById(target.resourceId);
+  const valid = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
+  const period = valid(target.start) && valid(target.end) ? fmt(target.start) + " – " + fmt(target.end) : "";
+  if (resource && period && !document.querySelector("#bookingDialog[open], #resourceDialog[open]")) {
+    currentResourceId = resource.id;
+    viewDate = new Date(target.start.slice(0,7) + "-01T12:00:00");
+    showTab("calendar");
+    window.scrollTo(0,0);
+  }
+  const title = cancelled ? "Avbokning" : b ? "Bokning" : "Bokningen finns inte kvar";
+  noticeDialog.querySelector("h2").textContent = [title,resource?.name || b?.resource].filter(Boolean).join(" · ");
+  noticeDialog.querySelector("p").textContent = [
+    period, b && "Bokad av " + displayNameFor(b), b?.comment,
+    cancelled && "Bokningen har avbokats. Se kalendern för aktuell tillgänglighet."
+  ].filter(Boolean).join("\n");
+  if (!noticeDialog.open) noticeDialog.showModal();
+}
+navigator.serviceWorker?.addEventListener("message", event => {
+  if (event.data?.type === "booking-notice") receiveNotice(event.data.hash);
+});
+window.addEventListener("hashchange", () => receiveNotice(location.hash));
+receiveNotice(location.hash);
+
 onAuthStateChanged(auth,async u=>{
+  resourcesReady = bookingsReady = false;
+  noticeDialog.close();
   user=u;$("loginView").classList.toggle("hidden",!!u);$("appView").classList.toggle("hidden",!u);unsubs.forEach(f=>f());unsubs=[];
   if(!u)return;
   $("settingsUser").textContent=u.email;
@@ -77,10 +121,14 @@ function listenData(){
     if(!allResources.length&&isAdmin()){const batch=writeBatch(db);DEFAULT_RESOURCES.forEach(r=>batch.set(doc(db,"resources",r.id),{...r,createdAt:serverTimestamp(),createdBy:user.uid}));await batch.commit();return}
     if(!currentResourceId&&resources.length)currentResourceId=resources[0].id;
     renderAll();
+    resourcesReady = true;
+    showPendingNotice();
   },e=>$("syncStatus").textContent="Fel: "+errText(e)));
-  unsubs.push(onSnapshot(collection(db,"bookings"),snap=>{
+  unsubs.push(onSnapshot(collection(db,"bookings"),{includeMetadataChanges:true},snap=>{
     bookings=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.start||"").localeCompare(b.start||""));
     $("syncStatus").textContent="Synkroniserad";renderAll();
+    bookingsReady = !snap.metadata.fromCache;
+    showPendingNotice();
   },e=>$("syncStatus").textContent="Fel: "+errText(e)));
 }
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
