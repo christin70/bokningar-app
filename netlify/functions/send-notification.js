@@ -2,6 +2,22 @@ const admin = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
+function bookingPush(b, bookingId, cancelled) {
+  const date = value => new Date(value + "T12:00:00Z").toLocaleDateString("sv-SE", {
+    day:"numeric", month:"short", year:"numeric", timeZone:"UTC"
+  });
+  const period = b.start ? date(b.start) + (b.end && b.end !== b.start ? " – " + date(b.end) : "") : "";
+  const action = cancelled ? "avbokat" : "bokat";
+  return {
+    notification: {
+      title: (cancelled ? "Avbokning" : "Ny bokning") + " i Familjebokningar",
+      body: [b.displayName || "Någon", "har", action, b.resource || "ett objekt", period].join(" ").trim()
+    },
+    data: {bookingId, kind: cancelled ? "cancel" : "booking",
+      resourceId: String(b.resourceId || ""), start: String(b.start || ""), end: String(b.end || "")}
+  };
+}
+
 function getFirebaseAdmin() {
   if (!admin.getApps().length) {
     const serviceAccount = JSON.parse(
@@ -91,6 +107,7 @@ const adminAuth = getAuth(firebase);
           if (lockSnaps[i].exists && lockSnaps[i].data().bookingId === bookingId) tx.delete(ref);
         });
         const notice = {bookingId, userId: decoded.uid,
+          resource: booking.resource || "", resourceId: booking.resourceId, start: booking.start, end: booking.end,
           displayName: booking.displayName || "Någon", status: "pending",
           createdAt: FieldValue.serverTimestamp()};
         tx.create(noticeRef, notice);
@@ -125,8 +142,7 @@ const adminAuth = getAuth(firebase);
         if (tokens.length) {
           const result = await getMessaging(firebase).sendEachForMulticast({
             tokens:[...new Set(tokens)],
-            notification:{title:"Avbokning i Familjebokningar",
-              body:`${outcome.notice.displayName} har avbokat en bokning.`}
+            ...bookingPush(outcome.notice, bookingId, true)
           });
           sent = result.successCount;
           if (result.failureCount && !result.successCount) throw new Error("Inga notiser kunde levereras");
@@ -208,14 +224,11 @@ const adminAuth = getAuth(firebase);
       };
     }
 
-    const title = isCancellation ? "Avbokning i Familjebokningar" : "Ny bokning i Familjebokningar";
-    const body = isCancellation
-  ? `${booking.displayName || "Någon"} har avbokat en bokning.`
-  : `${booking.displayName || "Någon"} har gjort en bokning.`;
+
 
     const result = await getMessaging(firebase).sendEachForMulticast({
       tokens: [...new Set(tokens)],
-      notification: { title, body },
+      ...bookingPush(booking, bookingId, false),
       
     });
 
