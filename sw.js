@@ -1,20 +1,4 @@
-importScripts("https://www.gstatic.com/firebasejs/12.16.0/firebase-app-compat.js");
-importScripts("https://www.gstatic.com/firebasejs/12.16.0/firebase-messaging-compat.js");
-firebase.initializeApp({
-  apiKey: "AIzaSyBeucnfefb9awrRv8ziTmqZxBpMWF40hpY",
-  authDomain: "bokningar-deb17.firebaseapp.com",
-  projectId: "bokningar-deb17",
-  storageBucket: "bokningar-deb17.firebasestorage.app",
-  messagingSenderId: "964863988500",
-  appId: "1:964863988500:web:fe26f729eb390dcf676801"
-});
-
-
-const messaging = firebase.messaging();
-messaging.onBackgroundMessage((payload) => {
-  console.log("Firebase bakgrundsmeddelande:", payload);
-});
-;const CACHE="bokningar-v2-3";
+const CACHE="bokningar-v2-4";
 const ASSETS=["./","./index.html","./manifest.webmanifest","./icon.svg"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k))))));
@@ -37,17 +21,35 @@ self.addEventListener("fetch", e => {
       .catch(() => caches.match(e.request))
   );
 });
-self.addEventListener("push", e => {
-const data = e.data ? e.data.json() : {}; 
-const title = data.notification?.title || "Familjebokningar";
-const options = {
-body: data.notification?.body || "En ny bokning har gjorts.",
-icon: "./apple-touch-icon.png",
-badge: "./apple-touch-icon.png"
-};
-e.waitUntil(self.registration.showNotification(title, options));
+// Hantera FCM:s Web Push direkt, så att varje meddelande bara visas en gång.
+self.addEventListener("push", event => {
+  const payload = event.data?.json() || {};
+  const {notification = {}, data = {}} = payload;
+  event.waitUntil(self.registration.showNotification(notification.title || "Familjebokningar", {
+    body: notification.body || "Öppna Familjebokningar",
+    icon: "./apple-touch-icon.png",
+    badge: "./apple-touch-icon.png",
+    data
+  }));
 });
 
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil(openNotice(event.notification.data || {}));
+});
 
-
-
+async function openNotice({bookingId, kind, resourceId, start, end}) {
+  const url = new URL(self.registration.scope);
+  if (bookingId) {
+    url.hash = "notice=" + new URLSearchParams({bookingId, kind, resourceId, start, end});
+  }
+  const windows = await self.clients.matchAll({type:"window"});
+  const client = windows.find(c => {
+    const current = new URL(c.url);
+    return current.origin === url.origin &&
+      [url.pathname, url.pathname + "index.html"].includes(current.pathname);
+  });
+  if (!client) return self.clients.openWindow(url.href);
+  await client.focus();
+  if (bookingId) client.postMessage({type:"booking-notice", hash:url.hash});
+}
