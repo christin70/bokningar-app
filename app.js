@@ -139,10 +139,21 @@ function showTab(name){
   if(name==="settings"){$("settingsTab").classList.add("active");$("pageTitle").textContent="Inställningar"}
   renderAll();
 }
+function resourceSymbol(r) {
+  const paths = {
+    "bäcköra": "M2 12 10 5l8 7M4 11v9h12v-9M8 20v-6h4v6M20 19V9m-3 2 3-7 3 7m-5 3 2-4 3 4",
+    "bil": "M3 17H2v-5l3-1 3-5h8l4 5 2 1v5h-2M8 17h8M5 11h15M12 6v5M8 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0M20 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+    "gotland": "M6 13a6 6 0 0 1 12 0M12 2v2M3 6l2 2m16-2-2 2M1 12h2m18 0h2M2 16q2-2 5 0t5 0 5 0 5 0M2 20q2-2 5 0t5 0 5 0 5 0",
+    "resa": "m2 12 3 1 5-4-6-5 2-1 9 3 4-3q5-2 2 3l-4 4 1 9-2 2-4-7-5 3v4l-2 1-1-5-3-3Z"
+  };
+  const path = paths[r.name.trim().toLowerCase()];
+  if (!path || typeof path !== "string") return esc(r.icon || "📅");
+  return `<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+}
 function resourceCard(r){
   const today=iso(new Date()),next=bookings.filter(b=>b.resourceId===r.id&&b.end>=today)[0];
 
-  return `<article class="card resource-card" style="--accent:${esc(r.color||"#155e4b")}"><div><div class="resource-icon">${esc(r.icon||"📅")}</div><h3>${esc(r.name)}</h3></div><div class="resource-actions"><button class="ghost" data-open-cal="${r.id}">Kalender</button><button class="primary" data-book="${r.id}">Boka</button></div></article>`;
+  return `<article class="card resource-card" style="--accent:${esc(r.color||"#155e4b")}"><div class="compact-resource">${resourceSymbol(r)}<h3>${esc(r.name)}</h3></div><div class="resource-actions"><button class="ghost" data-open-cal="${r.id}">Kalender</button><button class="primary" data-book="${r.id}">Boka</button></div></article>`;
 }
 function bookingCard(b){
   const r=resourceById(b.resourceId)||{name:b.resource||"Bokning",color:"#155e4b"};
@@ -155,8 +166,8 @@ function renderAll(){
   $("resourceGrid").innerHTML=resources.length?resources.map(resourceCard).join(""):'<div class="card" style="padding:18px">Inga bokningsobjekt ännu.</div>';
 
   if(currentResourceId&&!resourceById(currentResourceId)&&resources.length)currentResourceId=resources[0].id;
-  const r=resourceById(currentResourceId);$("resourceTitle").textContent=r?`${r.icon||"📅"} ${r.name}`:"Kalender";
-  $("resourcePills").innerHTML=resources.map(x=>`<button class="pill ${x.id===currentResourceId?"active":""}" data-resource="${x.id}">${esc(x.icon||"📅")} ${esc(x.name)}</button>`).join("");
+  const r=resourceById(currentResourceId);$("resourceTitle").innerHTML=r?`${resourceSymbol(r)} ${esc(r.name)}`:"Kalender";
+  $("resourcePills").innerHTML=resources.map(x=>`<button class="pill ${x.id===currentResourceId?"active":""}" data-resource="${x.id}">${resourceSymbol(x)} ${esc(x.name)}</button>`).join("");
   const today=iso(new Date());
   
 
@@ -190,7 +201,7 @@ function renderCalendar(){
 }; 
   const y=viewDate.getFullYear(),m=viewDate.getMonth(),off=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate(),today=iso(new Date());
   $("monthLabel").textContent=viewDate.toLocaleDateString("sv-SE",{month:"long",year:"numeric"});let h="";
-if(off > 0) h+=`<div class="week-cell"></div>`;
+if(off > 0) h+=`<div class="week-cell">v. ${weekNumber(new Date(y,m,1,12))}</div>`;
   for(let i=0;i<off;i++){
   h+=`<div class="day empty"></div>`;
 }
@@ -358,7 +369,7 @@ function renderOverviewCalendar(){
 
   let gridPos = off;
 
-h += `<div class="week-cell"></div>`;
+h += `<div class="week-cell">v. ${overviewWeekNumber(new Date(y,m,1,12))}</div>`;
 
 for(let i=0;i<off;i++){
   h += `<div class="day empty"></div>`;
