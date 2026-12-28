@@ -177,6 +177,9 @@ function bindActions(){
   document.querySelectorAll("[data-delete-resource]").forEach(x=>x.onclick=()=>deleteResource(x.dataset.deleteResource));
   document.querySelectorAll("[data-restore-resource]").forEach(x=>x.onclick=()=>restoreResource(x.dataset.restoreResource));
 }
+function bookingsOnDay(dt) {
+  return bookings.filter(b => b.resourceId === currentResourceId && dt >= b.start && dt <= b.end);
+}
 function renderCalendar(){
  const weekNumber = d => {
   const date = new Date(d);
@@ -197,7 +200,7 @@ for(let d=1;d<=n;d++){
   h+=`<div class="week-cell">v. ${weekNumber(new Date(y,m,d,12))}</div>`;
 } 
   const dt=iso(new Date(y,m,d,12));
-  const dayBookings=bookings.filter(x=>dt>=x.start&&dt<=x.end);
+  const dayBookings=bookingsOnDay(dt);
 const b=dayBookings[0];
   const mine=b?.userId===user?.uid;
 
@@ -205,13 +208,13 @@ const b=dayBookings[0];
 
 h+=`<div class="day ${b?"busy":""} ${mine?"mine":""} ${dt===today?"today":""}">
   <strong>${d}</strong>
-  ${dayBookings.map(b=>`<small>${esc(resourceById(b.resourceId)?.icon || "📅")} ${esc(displayNameFor(b))}</small>`).join("")}
+  ${b ? `<small style="white-space:nowrap">${esc(displayNameFor(b))}</small>` : ""}
   <button aria-label="${b?"Bokad "+displayNameFor(b):"Boka "+dt}" data-day="${dt}"></button>
 </div>`;
   }$("calendarGrid").innerHTML=h;
 document.querySelectorAll("[data-day]").forEach(x=>x.onclick=()=>{
   const dt=x.dataset.day;
-  const dayBookings=bookings.filter(b=>dt>=b.start&&dt<=b.end);
+  const dayBookings=bookingsOnDay(dt);
   if(dayBookings.length){
     alert(dayBookings.map(b=>`${resourceById(b.resourceId)?.icon||"📅"} ${displayNameFor(b)}: ${fmt(b.start)}–${fmt(b.end)}${b.comment?`\n${b.comment}`:""}`).join("\n\n"));
   }else{
