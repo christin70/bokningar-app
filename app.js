@@ -146,7 +146,8 @@ function resourceSymbol(r) {
     "gotland": "M6 13a6 6 0 0 1 12 0M12 2v2M3 6l2 2m16-2-2 2M1 12h2m18 0h2M2 16q2-2 5 0t5 0 5 0 5 0M2 20q2-2 5 0t5 0 5 0 5 0",
     "resa": "m2 12 3 1 5-4-6-5 2-1 9 3 4-3q5-2 2 3l-4 4 1 9-2 2-4-7-5 3v4l-2 1-1-5-3-3Z"
   };
-  const path = paths[r.name.trim().toLowerCase()];
+  const name = r.name.trim().toLowerCase();
+  const path = paths[name === "resor" ? "resa" : name];
   if (!path || typeof path !== "string") return esc(r.icon || "📅");
   return `<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
 }
