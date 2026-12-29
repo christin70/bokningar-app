@@ -32,9 +32,26 @@ const noticeDialog = document.createElement("dialog");
 noticeDialog.setAttribute("aria-labelledby","noticeTitle");
 noticeDialog.innerHTML = '<form method="dialog"><h2 id="noticeTitle"></h2><p style="white-space:pre-line"></p><button class="primary">Stäng</button></form>';
 document.body.append(noticeDialog);
+let lastNoticeClick = "";
+async function resumeNotice() {
+  if (document.visibilityState === "hidden") return;
+  try {
+    const cache = await caches.open("bokningar-v2-4");
+    const key = new URL("./pending-notice", location.href).href;
+    const saved = await cache.match(key);
+    if (!saved) return;
+    const hash = await saved.text();
+    const click = Number(new URLSearchParams(hash.slice(8)).get("click"));
+    if (Date.now() - click < 120000) receiveNotice(hash);
+    await cache.delete(key);
+  } catch { /* Cachen kan vara avstängd. */ }
+}
 function receiveNotice(hash) {
   if (!hash?.startsWith("#notice=")) return;
-  pendingNotice = Object.fromEntries(new URLSearchParams(hash.slice(8)));
+  const notice = Object.fromEntries(new URLSearchParams(hash.slice(8)));
+  if (!notice.bookingId || (notice.click && notice.click === lastNoticeClick)) return;
+  lastNoticeClick = notice.click;
+  pendingNotice = notice;
   showPendingNotice();
 }
 function showPendingNotice() {
@@ -63,10 +80,14 @@ function showPendingNotice() {
   if (!noticeDialog.open) noticeDialog.showModal();
 }
 navigator.serviceWorker?.addEventListener("message", event => {
-  if (event.data?.type === "booking-notice") receiveNotice(event.data.hash);
+  if (event.data?.type === "booking-notice") { receiveNotice(event.data.hash); resumeNotice(); }
 });
 window.addEventListener("hashchange", () => receiveNotice(location.hash));
 receiveNotice(location.hash);
+window.addEventListener("pageshow", resumeNotice);
+window.addEventListener("focus", resumeNotice);
+document.addEventListener("visibilitychange", resumeNotice);
+resumeNotice();
 
 onAuthStateChanged(auth,async u=>{
   resourcesReady = bookingsReady = false;
