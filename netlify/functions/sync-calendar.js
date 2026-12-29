@@ -1,4 +1,4 @@
-// Envägssynk. Endast produktionsmiljön och den angivna Firebase-användaren.
+// Envägssynk av familjens bokningar till den konfigurerade kalendern.
 const { initializeApp, cert, getApps } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
 const { GoogleAuth } = require("google-auth-library");
@@ -11,12 +11,20 @@ function dayAfter(day) {
 }
 
 function eventFor(doc, marker) {
-  const { start, end, resource } = doc.data();
+  const { start, end, resource, displayName } = doc.data();
+  const title = String(resource || "Bokning").trim();
+  const icons = new Map([["bäcköra", "🏡"], ["bil", "🚗"], ["gotland", "☀️"],
+    ["resa", "✈️"], ["resor", "✈️"]]);
+  const icon = icons.get(title.toLocaleLowerCase("sv-SE")) || "📅";
+  const first = String(displayName || "").trim().split(/\s+/)[0];
+  const name = !first || first.includes("@") ? "Familjemedlem" :
+    first.toLowerCase() === "marialundqvist" ? "Maria" :
+    first.charAt(0).toLocaleUpperCase("sv-SE") + first.slice(1);
   if (![start, end].every(d => /^\d{4}-\d{2}-\d{2}$/.test(d)) || start > end)
     throw new Error("Ogiltigt datum");
   return {
     id: "fb" + createHash("sha256").update(marker + ":" + doc.id).digest("hex"),
-    summary: "Familjebokningar · " + (resource || "Bokning"),
+    summary: `${icon} ${title} – ${name}`,
     start: { date: start }, end: { date: dayAfter(end) },
     extendedProperties: { private: { familySync: marker } },
     reminders: { useDefault: false }
@@ -45,11 +53,11 @@ async function sync(db, client, uid, calendar, account, today, progress) {
   } while (pageToken);
 
   progress.step = "läsa Firebase";
-  const snap = await db.collection("bookings").where("userId", "==", uid).get();
+  const snap = await db.collection("bookings").where("end", ">=", today).get();
   const wanted = new Map();
   for (const doc of snap.docs) {
     const b = doc.data();
-    if (b.userId !== uid || b.end < today) continue;
+    if (!b.userId || b.end < today) continue;
     const event = eventFor(doc, marker);
     wanted.set(event.id, event);
   }
