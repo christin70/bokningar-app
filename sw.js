@@ -1,7 +1,7 @@
 const CACHE="bokningar-v2-4";
 const ASSETS=["./","./index.html","./manifest.webmanifest","./icon.svg"];
-self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
-self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k))))));
+self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS).then(()=>self.skipWaiting()))));
+self.addEventListener("activate",e=>e.waitUntil(self.clients.claim().then(()=>caches.keys()).then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k))))));
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
 
@@ -41,7 +41,12 @@ self.addEventListener("notificationclick", event => {
 async function openNotice({bookingId, kind, resourceId, start, end}) {
   const url = new URL(self.registration.scope);
   if (bookingId) {
-    url.hash = "notice=" + new URLSearchParams({bookingId, kind, resourceId, start, end});
+    url.hash = "notice=" + new URLSearchParams({bookingId, kind, resourceId, start, end, click: String(Date.now())});
+    // iOS kan öppna startadressen utan fragmentet eller tappa meddelandet.
+    try {
+      const cache = await caches.open(CACHE);
+      await cache.put(new URL("pending-notice", url).href, new Response(url.hash));
+    } catch { /* Direktlänken fungerar även utan cache. */ }
   }
   const windows = await self.clients.matchAll({type:"window"});
   const client = windows.find(c => {
@@ -50,6 +55,6 @@ async function openNotice({bookingId, kind, resourceId, start, end}) {
       [url.pathname, url.pathname + "index.html"].includes(current.pathname);
   });
   if (!client) return self.clients.openWindow(url.href);
-  await client.focus();
+  try { await client.focus(); } catch { return self.clients.openWindow(url.href); }
   if (bookingId) client.postMessage({type:"booking-notice", hash:url.hash});
 }
