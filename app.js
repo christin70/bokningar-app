@@ -35,6 +35,7 @@ document.body.append(noticeDialog);
 let lastNoticeClick = "";
 async function resumeNotice() {
   if (document.visibilityState === "hidden") return;
+  showPendingNotice();
   try {
     const cache = await caches.open("bokningar-v2-4");
     const key = new URL("./pending-notice", location.href).href;
@@ -43,24 +44,42 @@ async function resumeNotice() {
     const hash = await saved.text();
     const click = Number(new URLSearchParams(hash.slice(8)).get("click"));
     if (Date.now() - click < 120000) receiveNotice(hash);
-    await cache.delete(key);
+    else await cache.delete(key);
   } catch { /* Cachen kan vara avstängd. */ }
 }
 function receiveNotice(hash) {
   if (!hash?.startsWith("#notice=")) return;
   const notice = Object.fromEntries(new URLSearchParams(hash.slice(8)));
-  if (!notice.bookingId || (notice.click && notice.click === lastNoticeClick)) return;
+  if (!notice.bookingId || (notice.click && Number(notice.click) <= Number(lastNoticeClick))) return;
   lastNoticeClick = notice.click;
-  pendingNotice = notice;
+  pendingNotice = {...notice, hash};
   showPendingNotice();
 }
 function showPendingNotice() {
-  if (!user || !resourcesReady || !bookingsReady || !pendingNotice) return;
+  if (!user || !pendingNotice || document.visibilityState === "hidden") return;
+  if (resourcesReady && bookingsReady && pendingNotice.kind !== "cancel" &&
+      !bookings.some(b => b.id === pendingNotice.bookingId) && !pendingNotice.checked) {
+    const requested = pendingNotice;
+    if (!requested.loading && /^[A-Za-z0-9_-]+$/.test(requested.bookingId)) {
+      requested.loading = true;
+      getDoc(doc(db,"bookings",requested.bookingId)).then(snapshot => {
+        if (snapshot.exists()) requested.fetched = {id:snapshot.id,...snapshot.data()};
+      }).catch(() => { requested.failed = true; }).finally(() => {
+        requested.checked = true;
+        if (pendingNotice === requested) showPendingNotice();
+      });
+    }
+  }
+  if (!resourcesReady || !bookingsReady || (pendingNotice.loading && !pendingNotice.checked)) {
+    noticeDialog.querySelector("h2").textContent = "Hämtar bokningen…";
+    noticeDialog.querySelector("p").textContent = "Väntar på synkronisering";
+    if (!noticeDialog.open) noticeDialog.showModal();
+    return;
+  }
   const n = pendingNotice;
-  pendingNotice = null;
-  if (location.hash.startsWith("#notice=")) history.replaceState(null,"",location.pathname + location.search);
+
   const cancelled = n.kind === "cancel";
-  const b = cancelled ? null : bookings.find(item => item.id === n.bookingId);
+  const b = cancelled ? null : bookings.find(item => item.id === n.bookingId) || n.fetched;
   const target = b || n;
   const resource = resourceById(target.resourceId);
   const valid = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
@@ -71,16 +90,27 @@ function showPendingNotice() {
     showTab("calendar");
     window.scrollTo(0,0);
   }
-  const title = cancelled ? "Avbokning" : b ? "Bokning" : "Bokningen finns inte kvar";
+  const title = cancelled ? "Avbokning" : b ? "Bokning" : n.failed ? "Kunde inte hämta bokningen" : "Bokningen finns inte kvar";
   noticeDialog.querySelector("h2").textContent = [title,resource?.name || b?.resource].filter(Boolean).join(" · ");
   noticeDialog.querySelector("p").textContent = [
     period, b && "Bokad av " + displayNameFor(b), b?.comment,
     cancelled && "Bokningen har avbokats. Se kalendern för aktuell tillgänglighet."
   ].filter(Boolean).join("\n");
   if (!noticeDialog.open) noticeDialog.showModal();
+  pendingNotice = null;
+  if (location.hash === n.hash) history.replaceState(null,"",location.pathname + location.search);
+  clearDisplayedNotice(n.hash);
+}
+async function clearDisplayedNotice(hash) {
+  try {
+    const cache = await caches.open("bokningar-v2-4");
+    const key = new URL("./pending-notice", location.href).href;
+    const saved = await cache.match(key);
+    if (saved && await saved.text() === hash) await cache.delete(key);
+  } catch { /* Reservkopian löper ut automatiskt. */ }
 }
 navigator.serviceWorker?.addEventListener("message", event => {
-  if (event.data?.type === "booking-notice") { receiveNotice(event.data.hash); resumeNotice(); }
+  if (event.data?.type === "booking-notice") { receiveNotice(event.data.hash); if (document.visibilityState === "visible") event.ports?.[0]?.postMessage("received"); }
 });
 window.addEventListener("hashchange", () => receiveNotice(location.hash));
 receiveNotice(location.hash);
@@ -99,6 +129,7 @@ onAuthStateChanged(auth,async u=>{
   listenData();
  
   showTab("home");
+  resumeNotice();
 });
 async function loadProfile(){
   const names = {
@@ -148,7 +179,7 @@ function listenData(){
   unsubs.push(onSnapshot(collection(db,"bookings"),{includeMetadataChanges:true},snap=>{
     bookings=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.start||"").localeCompare(b.start||""));
     $("syncStatus").textContent="Synkroniserad";renderAll();
-    bookingsReady = !snap.metadata.fromCache;
+    bookingsReady = !snap.metadata.fromCache || !!(pendingNotice && bookings.some(b=>b.id===pendingNotice.bookingId));
     showPendingNotice();
   },e=>$("syncStatus").textContent="Fel: "+errText(e)));
 }
