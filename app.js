@@ -123,6 +123,7 @@ onAuthStateChanged(auth,async u=>{
   resourcesReady = bookingsReady = false;
   noticeDialog.close();
   user=u;$("loginView").classList.toggle("hidden",!!u);$("appView").classList.toggle("hidden",!u);unsubs.forEach(f=>f());unsubs=[];
+  resetFamilyCalendar();
   if(!u)return;
   $("settingsUser").textContent=u.email;
   await loadProfile();
@@ -493,3 +494,78 @@ if ("serviceWorker" in navigator) {
  
     
 
+
+const subCard=document.createElement("section");
+subCard.className="card";
+subCard.style.cssText="padding:16px;margin:12px 0;display:grid;gap:12px";
+subCard.innerHTML=`
+  <h2>Familjens kalender</h2>
+  <p>Visa familjens bokningar med förnamn i din kalender. Ändringar gör du i Familjebokningar.</p>
+  <p class="muted">Har du redan Google-synkning? Hoppa över detta för att slippa dubbla bokningar.</p>
+  <button class="primary" id="subStart">Hämta kalenderlänk</button>
+  <div id="subActions" hidden>
+    <a id="subOpen" style="display:block;font-weight:700;margin-bottom:12px">Öppna i Kalender</a>
+    <p>På iPhone väljer du Prenumerera och sedan Klar eller Lägg till om frågan visas.</p>
+    <button class="ghost" id="subCopy">Kopiera privat länk</button>
+    <input id="subAddress" aria-label="Privat kalenderlänk" readonly hidden>
+    <p class="muted">Om Kalender inte öppnas, kopiera länken. Gå till Kalender → Kalendrar → Lägg till kalender → Lägg till prenumererad kalender. Klistra in länken och följ anvisningarna.</p>
+  </div>
+  <p class="muted">Håll länken privat. Alla som har den kan se familjens bokningar. Uppdateringen kan dröja.</p>
+  <div id="subManage" hidden>
+    <button class="ghost" id="subReplace">Byt länk</button>
+    <button class="ghost" id="subRevoke">Spärra länk</button>
+  </div>
+  <p role="status" id="subStatus"></p>`;
+$("adminSection").before(subCard);
+let subSession=0;
+function resetFamilyCalendar(active=false){
+  subSession++;
+  $("subOpen").removeAttribute("href");
+  $("subAddress").value="";
+  $("subActions").hidden=$("subAddress").hidden=true;
+  $("subManage").hidden=!active;
+  $("subStart").hidden=active;
+  $("subStatus").textContent="";
+  subCard.querySelectorAll("button").forEach(b=>b.disabled=false);
+}
+async function changeCalendar(action){
+  if(!user)return;
+  if(action==="replace"&&!confirm("Den gamla länken slutar fungera på alla dina enheter. Vill du byta?"))return;
+  if(action==="revoke"&&!confirm("Spärra din länk på alla enheter? Ta också bort prenumerationen i Kalender."))return;
+  const session=subSession;
+  subCard.querySelectorAll("button").forEach(b=>b.disabled=true);
+  $("subStatus").textContent="Vänta…";
+  try{
+    const token=await user.getIdToken();
+    if(session!==subSession)return;
+    const endpoint="/.netlify/functions/family-calendar";
+    const response=await fetch(endpoint,{method:"POST",headers:{Authorization:"Bearer "+token},body:action,cache:"no-store"});
+    const result=await response.text();
+    if(session!==subSession)return;
+    if(response.status===409){
+      resetFamilyCalendar(true);
+      $("subStatus").textContent="Du har redan en länk. Om du behöver en ny, välj Byt länk och prenumerera på nytt.";
+      return;
+    }
+    if(!response.ok)throw Error();
+    if(action==="revoke"){resetFamilyCalendar();$("subStatus").textContent="Länken är spärrad.";return;}
+    if(!/^[a-f0-9]{64}\\.[a-f0-9]{64}\\.ics$/.test(result))throw Error();
+    resetFamilyCalendar(true);
+    const url=location.origin+endpoint+"/"+result;
+    $("subAddress").value=url;
+    $("subOpen").href=url.replace(/^https:/,"webcal:");
+    $("subActions").hidden=false;
+  }catch{
+    if(session===subSession)$("subStatus").textContent="Kunde inte ändra kalenderlänken. Kontrollera din inloggning och försök igen.";
+  }finally{
+    if(session===subSession)subCard.querySelectorAll("button").forEach(b=>b.disabled=false);
+  }
+}
+$("subStart").onclick=()=>changeCalendar("create");
+$("subReplace").onclick=()=>changeCalendar("replace");
+$("subRevoke").onclick=()=>changeCalendar("revoke");
+$("subCopy").onclick=async()=>{
+  const field=$("subAddress");
+  try{await navigator.clipboard.writeText(field.value);$("subStatus").textContent="Länken är kopierad.";}
+  catch{field.hidden=false;field.focus();field.select();$("subStatus").textContent="Kopiera den markerade länken.";}
+};
