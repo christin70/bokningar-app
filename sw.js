@@ -9,7 +9,7 @@ self.addEventListener("fetch", e => {
 
   // Cacha bara filer från vår egen webbplats.
   // Firestore/Firebase-anrop ska gå direkt till nätverket.
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || url.pathname.startsWith("/.netlify/functions/")) return;
 
   e.respondWith(
     fetch(e.request)
