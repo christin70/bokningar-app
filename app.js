@@ -504,11 +504,13 @@ subCard.innerHTML=`
   <p class="muted">Har du redan Google-synkning? Hoppa över detta för att slippa dubbla bokningar.</p>
   <button class="primary" id="subStart">Hämta kalenderlänk</button>
   <div id="subActions" hidden>
-    <a id="subOpen" style="display:block;font-weight:700;margin-bottom:12px">Öppna i Kalender</a>
+    <a id="subOpen" style="display:block;padding:14px;background:#155e4b;color:white;border-radius:12px;text-align:center;text-decoration:none;font-weight:700;margin-bottom:12px">Öppna i Kalender</a>
     <p>På iPhone väljer du Prenumerera och sedan Klar eller Lägg till om frågan visas.</p>
+    <p>Om Kalender inte öppnas kan du använda din privata länk nedan.</p>
+    <textarea id="subAddress" aria-label="Privat kalenderlänk" readonly rows="7" style="display:block;width:100%;min-width:0;box-sizing:border-box;font:16px/1.3 monospace;word-break:break-all;user-select:text;-webkit-user-select:text;margin:10px 0"></textarea>
     <button class="ghost" id="subCopy">Kopiera privat länk</button>
-    <input id="subAddress" aria-label="Privat kalenderlänk" readonly hidden>
-    <p class="muted">Om Kalender inte öppnas, kopiera länken. Gå till Kalender → Kalendrar → Lägg till kalender → Lägg till prenumererad kalender. Klistra in länken och följ anvisningarna.</p>
+    <button class="ghost" id="subSelect">Markera hela länken</button>
+    <p class="muted">I Kalender väljer du Kalendrar → Lägg till kalender → Lägg till abonnerad kalender. Klistra in länken och tryck på Sök.</p>
   </div>
   <p class="muted">Håll länken privat. Alla som har den kan se familjens bokningar. Uppdateringen kan dröja.</p>
   <div id="subManage" hidden>
@@ -522,7 +524,7 @@ function resetFamilyCalendar(active=false){
   subSession++;
   $("subOpen").removeAttribute("href");
   $("subAddress").value="";
-  $("subActions").hidden=$("subAddress").hidden=true;
+  $("subActions").hidden=true;
   $("subManage").hidden=!active;
   $("subStart").hidden=active;
   $("subStatus").textContent="";
@@ -549,12 +551,13 @@ async function changeCalendar(action){
     }
     if(!response.ok)throw Error();
     if(action==="revoke"){resetFamilyCalendar();$("subStatus").textContent="Länken är spärrad.";return;}
-    if(!/^[a-f0-9]{64}\\.[a-f0-9]{64}\\.ics$/.test(result))throw Error();
+    if(!/^[a-f0-9]{64}\.[a-f0-9]{64}\.ics$/.test(result))throw Error();
     resetFamilyCalendar(true);
     const url=location.origin+endpoint+"/"+result;
     $("subAddress").value=url;
     $("subOpen").href=url.replace(/^https:/,"webcal:");
     $("subActions").hidden=false;
+    $("subOpen").scrollIntoView({block:"center"});
   }catch{
     if(session===subSession)$("subStatus").textContent="Kunde inte ändra kalenderlänken. Kontrollera din inloggning och försök igen.";
   }finally{
@@ -564,8 +567,16 @@ async function changeCalendar(action){
 $("subStart").onclick=()=>changeCalendar("create");
 $("subReplace").onclick=()=>changeCalendar("replace");
 $("subRevoke").onclick=()=>changeCalendar("revoke");
-$("subCopy").onclick=async()=>{
+$("subSelect").onclick=()=>{
   const field=$("subAddress");
-  try{await navigator.clipboard.writeText(field.value);$("subStatus").textContent="Länken är kopierad.";}
-  catch{field.hidden=false;field.focus();field.select();$("subStatus").textContent="Kopiera den markerade länken.";}
+  field.focus();
+  field.select();
+  field.setSelectionRange(0,field.value.length);
+  $("subStatus").textContent="Tryck på den markerade texten och välj Kopiera.";
+};
+$("subCopy").onclick=async()=>{
+  try{
+    await navigator.clipboard.writeText($("subAddress").value);
+    $("subStatus").textContent="Länken är kopierad. Om det inte går att klistra in, välj Markera hela länken.";
+  }catch{ $("subSelect").click(); }
 };
