@@ -48,13 +48,36 @@ async function openNotice({bookingId, kind, resourceId, start, end}) {
       await cache.put(new URL("pending-notice", url).href, new Response(url.hash));
     } catch { /* Direktlänken fungerar även utan cache. */ }
   }
-  const windows = await self.clients.matchAll({type:"window"});
-  const client = windows.find(c => {
-    const current = new URL(c.url);
-    return current.origin === url.origin &&
-      [url.pathname, url.pathname + "index.html"].includes(current.pathname);
-  });
-  if (!client) return self.clients.openWindow(url.href);
-  try { await client.focus(); } catch { return self.clients.openWindow(url.href); }
-  if (bookingId) client.postMessage({type:"booking-notice", hash:url.hash});
+  const findWindow = async () => {
+    const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
+    return windows.find(c => {
+      const current = new URL(c.url);
+      return current.origin === url.origin && [url.pathname, url.pathname + "index.html"].includes(current.pathname);
+    });
+  };
+  let client = await findWindow();
+  try {
+    client = client ? await client.focus() : await self.clients.openWindow(url.href);
+  } catch {
+    if (client) {
+      try { client = await self.clients.openWindow(url.href); } catch { client = null; }
+    }
+  }
+  if (!bookingId) return;
+  for (const delay of [0, 250, 750, 1500]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    client = client || await findWindow();
+    if (!client) continue;
+    const channel = new MessageChannel();
+    const received = await new Promise(resolve => {
+      const timeout = setTimeout(() => resolve(false), 350);
+      channel.port1.onmessage = () => { clearTimeout(timeout); resolve(true); };
+      try {
+        client.postMessage({type:"booking-notice", hash:url.hash}, [channel.port2]);
+      } catch { clearTimeout(timeout); resolve(false); }
+    });
+    channel.port1.close();
+    if (received) return;
+    client = null;
+  }
 }
